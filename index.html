@@ -61,6 +61,7 @@
   .mini{height:8px;border-radius:4px;background:var(--gray-l);overflow:hidden;display:flex}
   .mini .t{background:var(--green)}
   .mini .f{background:var(--gray)}
+  .mini .o{background:#dcefb8}
   .legend{display:flex;gap:18px;font-size:12px;color:var(--gray);margin-bottom:8px}
   .legend span{display:inline-flex;align-items:center;gap:6px}
   .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
@@ -112,7 +113,7 @@
         <option value="total">Sort: Total</option>
         <option value="taken">Sort: Taken</option>
         <option value="future">Sort: Future / Remaining</option>
-        <option value="bal">Sort: Balance</option>
+        <option value="left">Sort: Closest to limit</option>
         <option value="name">Sort: Name (A–Z)</option>
       </select>
     </div>
@@ -122,16 +123,17 @@
 
   <div class="panel">
     <h2>Detail by Person</h2>
-    <p class="ph-sub">PTO remaining shown in <span class="flag">red</span> when below future PTO requested. Earned bonus days are quarterly incentive days — <span class="goldtxt">gold</span> shows days still available. Click any column header to sort.</p>
+    <p class="ph-sub"><b>Total Available</b> = PTO already taken + PTO still unused. <b>Left After Future</b> = unused PTO minus future requests; shown in <span class="flag">red</span> when someone has requested more than they have. Earned bonus days are quarterly incentive days — <span class="goldtxt">gold</span> shows days still available. Click any column header to sort.</p>
     <div style="overflow-x:auto">
       <table id="tbl">
         <thead><tr>
           <th data-k="name">Employee</th>
           <th data-k="dept">Department</th>
           <th data-k="ptoTaken" class="num grp-pto">PTO Taken</th>
-          <th data-k="ptoFuture" class="num">Future PTO</th>
-          <th data-k="ptoBal" class="num">PTO Balance</th>
-          <th class="bar-cell">Taken vs Future</th>
+          <th data-k="ptoFuture" class="num">Future Requested</th>
+          <th data-k="ptoTotal" class="num">Total Available</th>
+          <th data-k="ptoLeft" class="num">Left After Future</th>
+          <th class="bar-cell">Taken · Future · Open</th>
           <th data-k="bonusTaken" class="num grp-bon">Bonus Taken</th>
           <th data-k="bonusBal" class="num">Bonus Remaining</th>
           <th data-k="sickTaken" class="num">Sick Taken</th>
@@ -209,6 +211,11 @@ var valueLabels = {
       ctx.textAlign='left';
       ctx.fillStyle='#2b2d2d';
       ctx.fillText(D(total),maxX+6,y);
+      if(metric==='pto' && chart.__rows && chart.__rows[i] && chart.__rows[i].ptoLeft<0){
+        var tw=ctx.measureText(D(total)).width;
+        ctx.fillStyle='#E74C3C';
+        ctx.fillText('\u26A0 over by '+D(-chart.__rows[i].ptoLeft)+'d',maxX+12+tw,y);
+      }
     }
     ctx.restore();
   }
@@ -281,7 +288,7 @@ function fmtDate(s){var d=new Date(s+'T00:00');return d.toLocaleDateString('en-U
 function fieldFor(k){
   if(k==='taken') return metric==='pto'?'ptoTaken':(metric==='away'?'awayTaken':'bonusTaken');
   if(k==='future') return metric==='pto'?'ptoFuture':(metric==='away'?'awayFuture':'bonusBal');
-  if(k==='bal') return metric==='bonus'?'bonusBal':'ptoBal';
+  if(k==='left') return metric==='bonus'?'bonusBal':'ptoLeft';
   return k;
 }
 function currentRows(){
@@ -297,6 +304,7 @@ function currentRows(){
       else{av=a.bonusTaken+a.bonusBal;bv=b.bonusTaken+b.bonusBal;}
     }
     else if(k==='name'||k==='dept'){return dir*String(a[k]).localeCompare(String(b[k]));}
+    else if(k==='left'){av=-a.ptoLeft;bv=-b.ptoLeft;}
     else{var f=fieldFor(k);av=a[f];bv=b[f];}
     return dir*((av>bv?1:0)-(av<bv?1:0));
   });
@@ -305,12 +313,16 @@ function currentRows(){
 function renderKpis(){
   var p=DATA.people;
   function sum(k){return p.reduce(function(s,x){return s+x[k];},0);}
+  var withPto=p.filter(function(x){return x.ptoTotal>0||x.ptoFuture>0;});
+  var over=withPto.filter(function(x){return x.ptoLeft<0;}).length;
+  var atLimit=withPto.filter(function(x){return x.ptoLeft<=0;}).length;
   var earners=p.filter(function(x){return x.bonusBal>0||x.bonusTaken>0;}).length;
   document.getElementById('kpis').innerHTML=
     '<div class="kpi"><div class="lab">Internal Employees</div><div class="val">'+p.length+'</div></div>'+
     '<div class="kpi"><div class="lab">PTO Taken (YTD)</div><div class="val">'+D(sum('ptoTaken'))+' <span class="unit">days</span></div></div>'+
     '<div class="kpi alt"><div class="lab">Future PTO Requested</div><div class="val">'+D(sum('ptoFuture'))+' <span class="unit">days</span></div></div>'+
-    '<div class="kpi"><div class="lab">PTO Balance</div><div class="val">'+D(sum('ptoBal'))+' <span class="unit">days</span></div></div>'+
+    '<div class="kpi"><div class="lab">PTO Still Unused</div><div class="val">'+D(sum('ptoBal'))+' <span class="unit">days</span></div></div>'+
+    '<div class="kpi alt"><div class="lab">At / Over PTO Limit</div><div class="val">'+atLimit+'</div><div class="lab" style="margin-top:4px;text-transform:none;letter-spacing:0">'+over+' over · '+(atLimit-over)+' at limit</div></div>'+
     '<div class="kpi gold"><div class="lab">Bonus Days Taken</div><div class="val">'+D(sum('bonusTaken'))+' <span class="unit">days</span></div></div>'+
     '<div class="kpi alt"><div class="lab">Sick Days Taken (YTD)</div><div class="val">'+D(sum('sickTaken'))+' <span class="unit">days</span></div></div>'+
     '<div class="kpi"><div class="lab">Total Days Away (YTD)</div><div class="val">'+D(sum('awayTaken'))+' <span class="unit">days</span></div><div class="lab" style="margin-top:4px;text-transform:none;letter-spacing:0">PTO + bonus + sick, taken</div></div>'+
@@ -340,8 +352,9 @@ function renderChart(rows){
   if(metric==='pto'){
     datasets=[
       {label:'Taken (YTD)',data:rows.map(function(r){return r.ptoTaken;}),backgroundColor:'#B0DD66'},
-      {label:'Future requested',data:rows.map(function(r){return r.ptoFuture;}),backgroundColor:'#747777'}];
-    leg='<span><i class="sw" style="background:var(--green)"></i> Taken (YTD)</span><span><i class="sw" style="background:var(--gray)"></i> Future requested</span>';
+      {label:'Future requested',data:rows.map(function(r){return r.ptoFuture;}),backgroundColor:'#747777'},
+      {label:'Still open after future requests',data:rows.map(function(r){return Math.max(0,r.ptoLeft);}),backgroundColor:'#dcefb8'}];
+    leg='<span><i class="sw" style="background:var(--green)"></i> Taken (YTD)</span><span><i class="sw" style="background:var(--gray)"></i> Future requested</span><span><i class="sw" style="background:#dcefb8"></i> Still open</span><span>Full bar = total PTO available · <b class="flag">red</b> = requested more than available</span>';
   }else if(metric==='away'){
     datasets=[
       {label:'PTO taken',data:rows.map(function(r){return r.ptoTaken;}),backgroundColor:'#B0DD66'},
@@ -358,25 +371,27 @@ function renderChart(rows){
   var cfg={type:'bar',data:{labels:labels,datasets:datasets},
     options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,
       scales:{x:{stacked:true,title:{display:true,text:'Days'}},y:{stacked:true,ticks:{font:{size:11}}}},
-      layout:{padding:{right:34}},
+      layout:{padding:{right:110}},
       plugins:{legend:{display:false},tooltip:{callbacks:{label:function(c){return c.dataset.label+': '+D(c.raw)+' d';}}}}},
     plugins:[valueLabels]};
-  if(chart){chart.data=cfg.data;chart.options=cfg.options;chart.update();}
-  else chart=new Chart(document.getElementById('chart'),cfg);
+  if(chart){chart.__rows=rows;chart.data=cfg.data;chart.options=cfg.options;chart.update();}
+  else{chart=new Chart(document.getElementById('chart'),cfg);chart.__rows=rows;}
+  chart.__rows=rows;chart.update();
 }
 function renderTable(rows){
   document.getElementById('tbody').innerHTML=rows.map(function(r){
-    var tot=r.ptoTaken+r.ptoFuture||0.0001;
-    var tp=r.ptoTaken/tot*100, fp=r.ptoFuture/tot*100;
-    var low=r.ptoBal<r.ptoFuture;
+    var tot=Math.max(r.ptoTotal,r.ptoTaken+r.ptoFuture)||0.0001;
+    var tp=r.ptoTaken/tot*100, fp=r.ptoFuture/tot*100, op=Math.max(0,r.ptoLeft)/tot*100;
+    var low=r.ptoLeft<0;
     var bb=r.bonusBal>0;
     return '<tr>'+
       '<td class="name">'+r.name+'</td>'+
       '<td><span class="deptbadge">'+r.dept+'</span></td>'+
       '<td class="num grp-pto">'+D(r.ptoTaken)+'</td>'+
       '<td class="num">'+D(r.ptoFuture)+'</td>'+
-      '<td class="num '+(low?'flag':'')+'">'+D(r.ptoBal)+(low?' ⚠':'')+'</td>'+
-      '<td class="bar-cell"><div class="mini"><div class="t" style="width:'+tp+'%"></div><div class="f" style="width:'+fp+'%"></div></div></td>'+
+      '<td class="num">'+D(r.ptoTotal)+'</td>'+
+      '<td class="num '+(low?'flag':'')+'">'+D(r.ptoLeft)+(low?' ⚠':'')+'</td>'+
+      '<td class="bar-cell"><div class="mini"><div class="t" style="width:'+tp+'%"></div><div class="f" style="width:'+fp+'%"></div><div class="o" style="width:'+op+'%"></div></div></td>'+
       '<td class="num grp-bon">'+D(r.bonusTaken)+'</td>'+
       '<td class="num '+(bb?'goldtxt':'')+'">'+D(r.bonusBal)+'</td>'+
       '<td class="num">'+D(r.sickTaken)+'</td>'+
@@ -384,9 +399,11 @@ function renderTable(rows){
     '</tr>';}).join('');
   function sum(k){return rows.reduce(function(s,x){return s+x[k];},0);}
   document.getElementById('tfoot').innerHTML=
-    '<td>Total · '+rows.length+'</td><td></td><td class="num">'+D(sum('ptoTaken'))+'</td><td class="num">'+D(sum('ptoFuture'))+'</td><td class="num">'+D(sum('ptoBal'))+'</td><td></td><td class="num">'+D(sum('bonusTaken'))+'</td><td class="num">'+D(sum('bonusBal'))+'</td><td class="num">'+D(sum('sickTaken'))+'</td><td class="num">'+D(sum('awayTaken'))+'</td>';
+    '<td>Total · '+rows.length+'</td><td></td><td class="num">'+D(sum('ptoTaken'))+'</td><td class="num">'+D(sum('ptoFuture'))+'</td><td class="num">'+D(sum('ptoTotal'))+'</td><td class="num">'+D(sum('ptoLeft'))+'</td><td></td><td class="num">'+D(sum('bonusTaken'))+'</td><td class="num">'+D(sum('bonusBal'))+'</td><td class="num">'+D(sum('sickTaken'))+'</td><td class="num">'+D(sum('awayTaken'))+'</td>';
 }
 function augment(){DATA.people.forEach(function(p){
+  p.ptoTotal=Math.round((p.ptoTaken+p.ptoBal)*100)/100;
+  p.ptoLeft=Math.round((p.ptoBal-p.ptoFuture)*100)/100;
   p.awayTaken=Math.round((p.ptoTaken+p.bonusTaken+p.sickTaken)*100)/100;
   p.awayFuture=Math.round((p.ptoFuture+p.bonusFuture+p.sickFuture)*100)/100;});}
 function render(){
@@ -397,11 +414,11 @@ function render(){
   document.getElementById('periodLabel').textContent='YTD 2026 · data as of '+fmtDate(DATA.reportDate);
   document.getElementById('foot').textContent='Innovien Solutions · Internal PTO Dashboard · Generated '+fmtDate(DATA.generated)+' · Confidential — leadership use';
   document.getElementById('chartTitle').textContent = metric==='pto'
-    ? 'PTO by Person — Taken vs. Future Requested'
+    ? 'PTO by Person — Taken, Future Requested and Still Open'
     : (metric==='away' ? 'Total Days Away by Person — PTO + Bonus + Sick (Taken YTD)'
     : 'Earned Bonus Days by Person — Taken vs. Remaining');
   document.getElementById('chartSub').textContent = metric==='pto'
-    ? 'Days off. Sorted by total. Filter by department or search a name.'
+    ? 'Each bar is that person\u2019s total PTO available this year. Green = used, gray = already requested, light green = still open. Red flag = requested more than they have.'
     : (metric==='away' ? 'Every day taken, any policy. Future-dated requests are not included. Filter by department or search a name.'
     : 'Quarterly incentive days. Green bars = still available to use.');
   try{ renderChart(rows); }catch(e){ document.querySelector('.chartwrap').innerHTML='<div style="color:var(--gray);font-size:13px;padding:20px 0">Chart could not render — the table below has all the data.</div>'; }
@@ -449,8 +466,8 @@ drop.addEventListener('drop',function(e){if(e.dataTransfer.files[0])handleFile(e
 /* ---------- CSV export ---------- */
 function exportCsv(){
   var rows=currentRows();
-  var head=['Employee','Department','PTO Taken (days)','Future PTO (days)','PTO Balance (days)','Bonus Taken (days)','Bonus Remaining (days)','Sick Internal (days)','Total Days Away (days)'];
-  var lines=[head.join(',')].concat(rows.map(function(r){return [r.name,r.dept,r.ptoTaken,r.ptoFuture,r.ptoBal,r.bonusTaken,r.bonusBal,r.sickTaken,r.awayTaken].join(',');}));
+  var head=['Employee','Department','PTO Taken (days)','Future PTO (days)','PTO Total Available (days)','PTO Left After Future (days)','Bonus Taken (days)','Bonus Remaining (days)','Sick Internal (days)','Total Days Away (days)'];
+  var lines=[head.join(',')].concat(rows.map(function(r){return [r.name,r.dept,r.ptoTaken,r.ptoFuture,r.ptoTotal,r.ptoLeft,r.bonusTaken,r.bonusBal,r.sickTaken,r.awayTaken].join(',');}));
   var blob=new Blob([lines.join('\n')],{type:'text/csv'});
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Innovien_PTO_'+DATA.reportDate+'.csv';a.click();
 }
